@@ -1,0 +1,50 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: reverse-overleaf-backend
+  profiles:
+    active: dev
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 30MB
+
+app:
+  cors:
+    allowed-origins:
+      - "http://localhost:5173"
+      - "http://localhost:3000"
+      - "http://127.0.0.1:5173"
+  firebase:
+    enabled: false
+    credentials-path: ${FIREBASE_CREDENTIALS_PATH:firebase-service-account.json}
+    storage-bucket: ${FIREBASE_STORAGE_BUCKET:reverse-overleaf-mock.appspot.com}
+  pdf:
+    max-size-mb: 20
+    max-pages: 50
+    allowed-mime-types:
+      - "application/pdf"
+    column-gap-threshold: 30.0
+    heading-score-threshold: 50.0
+  latex:
+    compiler: ${LATEX_COMPILER:xelatex}
+    mode: ${LATEX_COMPILER_MODE:auto}
+    timeout-seconds: ${LATEX_COMPILE_TIMEOUT_SECONDS:20}
+    max-output-mb: ${LATEX_MAX_OUTPUT_MB:10}
+    max-log-mb: ${LATEX_MAX_LOG_MB:5}
+    max-concurrent-jobs: ${LATEX_MAX_CONCURRENT_JOBS:5}
+    docker-image: ${LATEX_DOCKER_IMAGE:reverse-overleaf-compiler:latest}
+    cpu-limit: "1.5"
+    memory-limit: "512m"
+    pids-limit: 64
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{traceId:-system}] %-5level %logger{36} - %msg%n"
+  level:
+    root: INFO
+    com.app: DEBUG

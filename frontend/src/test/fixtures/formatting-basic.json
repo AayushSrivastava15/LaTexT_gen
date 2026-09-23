@@ -1,0 +1,81 @@
+{
+  "id": "fixture-formatting-01",
+  "title": "Formatting and Escaping Test",
+  "version": 1,
+  "metadata": {
+    "author": "QA Team",
+    "createdAt": "2026-09-23T00:00:00Z",
+    "updatedAt": "2026-09-23T00:00:00Z"
+  },
+  "settings": {
+    "documentClass": "article",
+    "fontSize": "11pt",
+    "paperSize": "a4paper",
+    "margins": { "top": "1in", "bottom": "1in", "left": "1in", "right": "1in" },
+    "lineSpacing": 1.5,
+    "fontFamily": "Inter"
+  },
+  "blocks": [
+    {
+      "id": "fmt-b1",
+      "type": "heading",
+      "level": 1,
+      "content": [{ "text": "Formatting Showcase" }]
+    },
+    {
+      "id": "fmt-b2",
+      "type": "paragraph",
+      "content": [
+        { "text": "This text contains " },
+        { "text": "bold content", "marks": [{ "type": "bold" }] },
+        { "text": ", " },
+        { "text": "italic content", "marks": [{ "type": "italic" }] },
+        { "text": ", " },
+        { "text": "underlined text", "marks": [{ "type": "underline" }] },
+        { "text": ", and " },
+        { "text": "combined bold italic", "marks": [{ "type": "bold" }, { "type": "italic" }] },
+        { "text": "." }
+      ]
+    },
+    {
+      "id": "fmt-b3",
+      "type": "paragraph",
+      "content": [
+        { "text": "Visit our " },
+        { "text": "Project Documentation", "marks": [{ "type": "link", "href": "https://example.com/docs" }] },
+        { "text": " for full specs." }
+      ]
+    },
+    {
+      "id": "fmt-b4",
+      "type": "divider"
+    },
+    {
+      "id": "fmt-b5",
+      "type": "heading",
+      "level": 1,
+      "content": [{ "text": "Special Characters Escaping" }]
+    },
+    {
+      "id": "fmt-b6",
+      "type": "paragraph",
+      "content": [
+        { "text": "Cost is $500 with a 15% discount & 100% money-back guarantee on item #42." }
+      ]
+    },
+    {
+      "id": "fmt-b7",
+      "type": "paragraph",
+      "content": [
+        { "text": "Windows path is C:\\Users\\Test\\document.tex and formula variable is x_1^2." }
+      ]
+    },
+    {
+      "id": "fmt-b8",
+      "type": "paragraph",
+      "content": [
+        { "text": "Curly braces {like this} and tilde ~ are properly escaped." }
+      ]
+    }
+  ]
+}

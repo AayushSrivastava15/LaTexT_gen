@@ -1,0 +1,79 @@
+{
+  "id": "fixture-academic-01",
+  "title": "Deep Learning Architectures for Signal Processing",
+  "version": 1,
+  "metadata": {
+    "author": "Dr. Jane Doe",
+    "createdAt": "2026-09-23T00:00:00Z",
+    "updatedAt": "2026-09-23T00:00:00Z"
+  },
+  "settings": {
+    "documentClass": "article",
+    "fontSize": "11pt",
+    "paperSize": "a4paper",
+    "margins": { "top": "1in", "bottom": "1in", "left": "1in", "right": "1in" },
+    "lineSpacing": 1.5,
+    "fontFamily": "Inter"
+  },
+  "blocks": [
+    {
+      "id": "ac-b1",
+      "type": "heading",
+      "level": 1,
+      "content": [{ "text": "Introduction" }]
+    },
+    {
+      "id": "ac-b2",
+      "type": "paragraph",
+      "content": [
+        { "text": "Recent advancements in deep neural networks have revolutionized signal processing applications across various domains." }
+      ]
+    },
+    {
+      "id": "ac-b3",
+      "type": "heading",
+      "level": 2,
+      "content": [{ "text": "Convolutional Networks" }]
+    },
+    {
+      "id": "ac-b4",
+      "type": "paragraph",
+      "content": [
+        { "text": "Convolutional layers preserve spatial and temporal hierarchies effectively." }
+      ]
+    },
+    {
+      "id": "ac-b5",
+      "type": "heading",
+      "level": 3,
+      "content": [{ "text": "Feature Extraction" }]
+    },
+    {
+      "id": "ac-b6",
+      "type": "paragraph",
+      "content": [
+        { "text": "Kernels are optimized using gradient descent with backpropagation." }
+      ]
+    },
+    {
+      "id": "ac-b7",
+      "type": "quote",
+      "content": [
+        { "text": "All models are approximations, but some are useful in practice." }
+      ]
+    },
+    {
+      "id": "ac-b8",
+      "type": "heading",
+      "level": 1,
+      "content": [{ "text": "Conclusion" }]
+    },
+    {
+      "id": "ac-b9",
+      "type": "paragraph",
+      "content": [
+        { "text": "We demonstrated robust improvements across baseline benchmarks." }
+      ]
+    }
+  ]
+}

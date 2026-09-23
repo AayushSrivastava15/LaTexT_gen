@@ -1,0 +1,13 @@
+# Controlled LaTeX Packages for Reverse Overleaf Sandbox
+# Arbitrary package installation at compile time is strictly disabled.
+geometry
+hyperref
+enumitem
+graphicx
+xcolor
+fontspec
+titlesec
+array
+longtable
+amsmath
+amssymb

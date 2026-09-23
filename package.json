@@ -1,0 +1,12 @@
+{
+  "name": "reverse-overleaf-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-grade Reverse Overleaf Web Application",
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "backend:run": "powershell -Command \"cd backend; ./mvnw.cmd spring-boot:run\"",
+    "backend:build": "powershell -Command \"cd backend; ./mvnw.cmd clean package -DskipTests\""
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "id": "fixture-resume-01",
+  "title": "Alex Mercer Resume",
+  "version": 1,
+  "metadata": {
+    "author": "Alex Mercer",
+    "createdAt": "2026-09-23T00:00:00Z",
+    "updatedAt": "2026-09-23T00:00:00Z"
+  },
+  "settings": {
+    "documentClass": "article",
+    "fontSize": "11pt",
+    "paperSize": "a4paper",
+    "margins": { "top": "1in", "bottom": "1in", "left": "1in", "right": "1in" },
+    "lineSpacing": 1.5,
+    "fontFamily": "Inter"
+  },
+  "blocks": [
+    {
+      "id": "b1",
+      "type": "heading",
+      "level": 1,
+      "content": [{ "text": "Alex Mercer" }]
+    },
+    {
+      "id": "b2",
+      "type": "heading",
+      "level": 2,
+      "content": [{ "text": "Education" }]
+    },
+    {
+      "id": "b3",
+      "type": "paragraph",
+      "content": [
+        { "text": "Amity University", "marks": [{ "type": "bold" }] }
+      ]
+    },
+    {
+      "id": "b4",
+      "type": "heading",
+      "level": 2,
+      "content": [{ "text": "Skills" }]
+    },
+    {
+      "id": "b5",
+      "type": "bulletList",
+      "items": [
+        { "id": "li1", "content": [{ "text": "Java" }] },
+        { "id": "li2", "content": [{ "text": "Spring Boot" }] },
+        { "id": "li3", "content": [{ "text": "React" }] }
+      ]
+    }
+  ]
+}

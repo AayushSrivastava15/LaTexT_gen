@@ -1,0 +1,50 @@
+{
+  "id": "fixture-lists-01",
+  "title": "List Demonstrations",
+  "version": 1,
+  "metadata": {
+    "author": "System Architect",
+    "createdAt": "2026-09-23T00:00:00Z",
+    "updatedAt": "2026-09-23T00:00:00Z"
+  },
+  "settings": {
+    "documentClass": "article",
+    "fontSize": "11pt",
+    "paperSize": "a4paper",
+    "margins": { "top": "1in", "bottom": "1in", "left": "1in", "right": "1in" },
+    "lineSpacing": 1.5,
+    "fontFamily": "Inter"
+  },
+  "blocks": [
+    {
+      "id": "ls-b1",
+      "type": "heading",
+      "level": 1,
+      "content": [{ "text": "Project Priorities" }]
+    },
+    {
+      "id": "ls-b2",
+      "type": "bulletList",
+      "items": [
+        { "id": "bli-1", "content": [{ "text": "Frontend Editor" }] },
+        { "id": "bli-2", "content": [{ "text": "LaTeX Generator Engine" }] },
+        { "id": "bli-3", "content": [{ "text": "Backend API" }] }
+      ]
+    },
+    {
+      "id": "ls-b3",
+      "type": "heading",
+      "level": 2,
+      "content": [{ "text": "Execution Steps" }]
+    },
+    {
+      "id": "ls-b4",
+      "type": "orderedList",
+      "items": [
+        { "id": "oli-1", "content": [{ "text": "Define Canonical AST" }] },
+        { "id": "oli-2", "content": [{ "text": "Implement Visitor Renderers" }] },
+        { "id": "oli-3", "content": [{ "text": "Verify Roundtrip Tests" }] }
+      ]
+    }
+  ]
+}
