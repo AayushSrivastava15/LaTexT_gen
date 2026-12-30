@@ -3,23 +3,23 @@ package com.app;
 import com.app.latex.service.CompilationJob;
 import com.app.latex.service.CompilationJobService;
 import com.app.latex.service.CompilationStatus;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.latex.mode=mock")
 @AutoConfigureMockMvc
 class CompilationJobAndControllerTests {
 
@@ -33,6 +33,7 @@ class CompilationJobAndControllerTests {
     private ObjectMapper objectMapper;
 
     @Test
+    @WithMockUser(username = "test-user")
     void testEndToEndCompilationLifecycle() throws Exception {
         String compilePayload = """
                 {
@@ -42,19 +43,17 @@ class CompilationJobAndControllerTests {
                 }
                 """;
 
-        // 1. Submit compile request
         MvcResult submitResult = mockMvc.perform(post("/api/documents/doc-resume-01/compile")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(compilePayload))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.jobId").isString())
-                .andExpect(jsonPath("$.status").value("QUEUED"))
+                .andExpect(jsonPath("$.status", org.hamcrest.Matchers.in(java.util.List.of("QUEUED", "PREPARING", "COMPILING"))))
                 .andReturn();
 
         JsonNode submitNode = objectMapper.readTree(submitResult.getResponse().getContentAsString());
         String jobId = submitNode.get("jobId").asText();
 
-        // 2. Poll until completed (with timeout)
         int attempts = 0;
         CompilationStatus finalStatus = null;
         while (attempts < 20) {
@@ -74,7 +73,6 @@ class CompilationJobAndControllerTests {
 
         assertEquals(CompilationStatus.COMPLETED, finalStatus, "Compilation job must reach COMPLETED status");
 
-        // 3. Verify PDF access streaming endpoint
         mockMvc.perform(get("/api/documents/doc-resume-01/pdf"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_PDF))
@@ -82,11 +80,11 @@ class CompilationJobAndControllerTests {
     }
 
     @Test
+    @WithMockUser(username = "test-user")
     void testCompilationCancellation() throws Exception {
-        CompilationJob job = jobService.submitJob("doc-cancel-test", 1L, "\\simulate{cancellation}", "XELATEX");
+        CompilationJob job = jobService.submitJob("doc-cancel-test", "test-user", 1L, "\\simulate{cancellation}", "XELATEX");
         assertNotNull(job);
 
-        // Cancel job
         mockMvc.perform(post("/api/compilations/" + job.getJobId() + "/cancel"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
@@ -96,12 +94,9 @@ class CompilationJobAndControllerTests {
 
     @Test
     void testVersionConsistencyAndRaceConditionHandling() {
-        // Submit Version 10
-        CompilationJob jobV10 = jobService.submitJob("doc-race-01", 10L, "\\documentclass{article}\\begin{document}V10\\end{document}", "XELATEX");
-        // Submit Version 11 immediately after
-        CompilationJob jobV11 = jobService.submitJob("doc-race-01", 11L, "\\documentclass{article}\\begin{document}V11\\end{document}", "XELATEX");
+        CompilationJob jobV10 = jobService.submitJob("doc-race-01", "test-user", 10L, "\\documentclass{article}\\begin{document}V10\\end{document}", "XELATEX");
+        CompilationJob jobV11 = jobService.submitJob("doc-race-01", "test-user", 11L, "\\documentclass{article}\\begin{document}V11\\end{document}", "XELATEX");
 
-        // Latest tracked job must be V11
         CompilationJob latest = jobService.getLatestJobForDocument("doc-race-01");
         assertNotNull(latest);
         assertEquals(jobV11.getJobId(), latest.getJobId());

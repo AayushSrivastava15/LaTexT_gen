@@ -1,0 +1,192 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Reverse Overleaf (reverse-overleaf-2026a)
+// ===============================================================
+//
+// The Spring Boot backend uses the Firebase Admin SDK, which bypasses
+// Cloud Firestore Security Rules. These rules enforce strict
+// defense-in-depth for all direct client SDK access.
+//
+// Collection: documents
+// Document ID: {docId} (must match data.id; 1..128 chars)
+// Access: Authenticated document owner only (read, create, update, delete)
+// Fields (ALL 11 required; no extra fields allowed):
+//   - id: string (required, immutable, == docId, length 1..128) - Document ID
+//   - ownerId: string (required, immutable, == request.auth.uid, length 1..128) - Owner UID
+//   - title: string (required, length 1..255) - Document title
+//   - templateId: string (required, length 1..64) - LaTeX template identifier
+//   - version: int (required, 1..1000000, non-decreasing on update) - Revision counter
+//   - status: string (required, enum: draft|compiled|compiling|error|archived) - Lifecycle status
+//   - favorite: bool (required) - Pinned/favorite flag
+//   - createdAt: string (required, immutable, length 10..64) - ISO-8601 creation date/timestamp string
+//   - updatedAt: string (required, length 10..64) - ISO-8601 update date/timestamp string
+//   - encVersion: int (required, must equal 1) - Payload encryption envelope version
+//   - encryptedPayload: string (required, length 1..900000) - AES-256-GCM encrypted AST payload
+//
+// NOTE: createdAt and updatedAt are strings per the current schema. String
+// length validation does not verify logical calendar validity or enforce
+// server clock accuracy (request.time). Migrating to Firestore `timestamp`
+// fields is recommended if stronger temporal guarantees are needed.
+//
+// Collection: file_blobs/{blobId}
+// Subcollection: file_blobs/{blobId}/chunks/{chunkId}
+// Access: Backend Admin SDK only (all client read/write denied)
+//
+// Collection: upload_records/{uploadId}
+// Access: Backend Admin SDK only (all client read/write denied)
+//
+// Collection: audit_logs/{logId}
+// Access: Backend Admin SDK only (append-only server side; all client read/write denied)
+//
+// All other paths: Default deny (read/write denied)
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request comes from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the existing document
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Validate required fields exist on the given map
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate only explicitly allowed fields exist on the given map
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate a string field's type and inclusive character length bounds
+    function isValidString(value, minLen, maxLen) {
+      return value is string &&
+        value.size() >= minLen &&
+        value.size() <= maxLen;
+    }
+
+    // Ensure specified fields were not modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function documentFields() {
+      return [
+        'id',
+        'ownerId',
+        'title',
+        'templateId',
+        'version',
+        'status',
+        'favorite',
+        'createdAt',
+        'updatedAt',
+        'encVersion',
+        'encryptedPayload'
+      ];
+    }
+
+    function mutableDocumentFields() {
+      return [
+        'title',
+        'templateId',
+        'version',
+        'status',
+        'favorite',
+        'updatedAt',
+        'encVersion',
+        'encryptedPayload'
+      ];
+    }
+
+    function isValidDocumentStatus(status) {
+      return status is string &&
+        status in ['draft', 'compiled', 'compiling', 'error', 'archived'];
+    }
+
+    function isValidDocument(data, docId) {
+      return hasRequiredFields(data, documentFields()) &&
+        hasOnlyAllowedFields(data, documentFields()) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == docId &&
+        isValidString(data.ownerId, 1, 128) &&
+        data.ownerId == request.auth.uid &&
+        isValidString(data.title, 1, 255) &&
+        isValidString(data.templateId, 1, 64) &&
+        data.version is int &&
+        data.version >= 1 &&
+        data.version <= 1000000 &&
+        isValidDocumentStatus(data.status) &&
+        data.favorite is bool &&
+        isValidString(data.createdAt, 10, 64) &&
+        isValidString(data.updatedAt, 10, 64) &&
+        data.encVersion is int &&
+        data.encVersion == 1 &&
+        isValidString(data.encryptedPayload, 1, 900000);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Owner-only access to encrypted document metadata & payloads.
+    // Supports queries scoped by .where('ownerId', '==', request.auth.uid)
+    // (including composite index on ownerId ASC, updatedAt DESC).
+    match /documents/{docId} {
+      allow read: if isDocOwner();
+
+      allow create: if isAuthenticated() &&
+        isValidDocument(request.resource.data, docId);
+
+      allow update: if isDocOwner() &&
+        isValidDocument(request.resource.data, docId) &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        areImmutableFieldsUnchanged(['id', 'ownerId', 'createdAt']) &&
+        request.resource.data.version >= resource.data.version &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(mutableDocumentFields());
+
+      allow delete: if isDocOwner();
+    }
+
+    // Encrypted PDF blob metadata & chunks: strictly backend Admin SDK only.
+    match /file_blobs/{blobId} {
+      allow read, write: if false;
+
+      match /chunks/{chunkId} {
+        allow read, write: if false;
+      }
+    }
+
+    // Upload records: strictly backend Admin SDK only.
+    match /upload_records/{uploadId} {
+      allow read, write: if false;
+    }
+
+    // Audit logs: append-only via backend Admin SDK; clients can never read or modify.
+    match /audit_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    // Catch-all default deny for all other collections and subcollections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

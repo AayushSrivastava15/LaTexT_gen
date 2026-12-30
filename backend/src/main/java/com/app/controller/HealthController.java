@@ -17,12 +17,9 @@ public class HealthController {
         return ResponseEntity.ok(Map.of(
             "status", "UP",
             "timestamp", Instant.now().toString(),
-            "version", "1.0.0-SNAPSHOT",
             "services", Map.of(
                 "storage", "READY",
-                "latexGenerator", "READY",
-                "compiler", "STUB_ACTIVE",
-                "cloudIntegration", "PREPARED"
+                "latexGenerator", "READY"
             )
         ));
     }

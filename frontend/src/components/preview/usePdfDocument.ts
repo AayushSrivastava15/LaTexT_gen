@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
+import { getCurrentIdToken } from '@/lib/api/authFetch';
 
 // Ensure PDF.js worker is configured
 if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
@@ -32,35 +33,42 @@ export function usePdfDocument(pdfUrl: string | null | undefined): UsePdfDocumen
     }
 
     let isCancelled = false;
+    let loadingTask: any = null;
     setIsLoading(true);
     setError(null);
 
-    const loadingTask = pdfjsLib.getDocument({
-      url: pdfUrl,
-    });
+    (async () => {
+      const token = await getCurrentIdToken(false);
+      if (isCancelled) return;
 
-    loadingTask.promise
-      .then((loadedDoc: any) => {
-        if (!isCancelled) {
-          setPdfDoc(loadedDoc);
-          setNumPages(loadedDoc.numPages);
-          setIsLoading(false);
-        }
-      })
-      .catch((err: any) => {
-        if (!isCancelled) {
-          if (err?.name !== 'RenderingCancelledException' && err?.name !== 'AbortException') {
-            console.warn('PDF.js failed to load document:', err);
-            setError(err instanceof Error ? err : new Error(String(err)));
-          }
-          setIsLoading(false);
-        }
+      loadingTask = pdfjsLib.getDocument({
+        url: pdfUrl,
+        httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
+
+      loadingTask.promise
+        .then((loadedDoc: any) => {
+          if (!isCancelled) {
+            setPdfDoc(loadedDoc);
+            setNumPages(loadedDoc.numPages);
+            setIsLoading(false);
+          }
+        })
+        .catch((err: any) => {
+          if (!isCancelled) {
+            if (err?.name !== 'RenderingCancelledException' && err?.name !== 'AbortException') {
+              console.warn('PDF.js failed to load document:', err);
+              setError(err instanceof Error ? err : new Error(String(err)));
+            }
+            setIsLoading(false);
+          }
+        });
+    })();
 
     return () => {
       isCancelled = true;
       try {
-        loadingTask.destroy();
+        loadingTask?.destroy();
       } catch (ignored) {}
     };
   }, [pdfUrl]);

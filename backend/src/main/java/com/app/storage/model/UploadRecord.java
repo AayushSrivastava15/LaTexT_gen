@@ -4,6 +4,7 @@ import java.time.Instant;
 
 public record UploadRecord(
     String uploadId,
+    String ownerId,
     String originalFilename,
     String storagePath,
     long sizeBytes,

@@ -2,69 +2,74 @@ package com.app.latex.controller;
 
 import com.app.document.model.CanonicalDocument;
 import com.app.document.service.DocumentService;
+import com.app.exception.ResourceNotFoundException;
 import com.app.latex.dto.CompilationStatusResponse;
 import com.app.latex.dto.CompilationTriggerRequest;
 import com.app.latex.generator.LatexGenerator;
 import com.app.latex.service.CompilationJob;
 import com.app.latex.service.CompilationJobService;
 import com.app.latex.service.CompilationStatus;
+import com.app.security.SecurityAuditService;
+import com.app.security.SecurityUtils;
 import com.app.storage.FileStorageService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.core.io.InputStreamResource;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.io.InputStream;
 import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api")
 public class CompilationController {
 
-    private static final Logger log = LoggerFactory.getLogger(CompilationController.class);
-
     private final CompilationJobService compilationJobService;
     private final DocumentService documentService;
     private final LatexGenerator latexGenerator;
     private final FileStorageService fileStorageService;
+    private final SecurityAuditService auditService;
 
     public CompilationController(
             CompilationJobService compilationJobService,
             DocumentService documentService,
             LatexGenerator latexGenerator,
-            FileStorageService fileStorageService
+            FileStorageService fileStorageService,
+            SecurityAuditService auditService
     ) {
         this.compilationJobService = compilationJobService;
         this.documentService = documentService;
         this.latexGenerator = latexGenerator;
         this.fileStorageService = fileStorageService;
+        this.auditService = auditService;
     }
 
-    /**
-     * Trigger compilation for a document:
-     * POST /api/documents/{documentId}/compile
-     */
     @PostMapping("/documents/{documentId}/compile")
     public ResponseEntity<Map<String, Object>> compileDocument(
             @PathVariable String documentId,
-            @RequestBody(required = false) CompilationTriggerRequest request
+            @Valid @RequestBody(required = false) CompilationTriggerRequest request
     ) {
-        String source = null;
-        Long version = 1L;
+        String ownerId = SecurityUtils.getCurrentUserId();
+        // Reject foreign-owned documents; allow inline compilation of unsaved drafts when source is supplied
+        Optional<CanonicalDocument> docOpt = documentService.findOwnedOrThrowIfForeign(documentId);
 
+        String source;
+        Long version = 1L;
         if (request != null && request.source() != null && !request.source().isBlank()) {
             source = request.source();
-            version = request.version() != null ? request.version() : 1L;
-        } else {
-            CanonicalDocument doc = documentService.getDocumentById(documentId);
-            if (doc != null) {
-                source = latexGenerator.generate(doc).latexSource();
-                version = doc.getVersion() != null ? doc.getVersion() : 1L;
+            if (request.version() != null) {
+                version = request.version();
+            } else if (docOpt.isPresent() && docOpt.get().getVersion() != null) {
+                version = docOpt.get().getVersion().longValue();
             }
+        } else if (docOpt.isPresent()) {
+            CanonicalDocument doc = docOpt.get();
+            source = latexGenerator.generate(doc).latexSource();
+            version = doc.getVersion() != null ? doc.getVersion().longValue() : 1L;
+        } else {
+            throw new ResourceNotFoundException("Document not found with ID: " + documentId);
         }
 
         if (source == null || source.isBlank()) {
@@ -75,7 +80,8 @@ public class CompilationController {
         }
 
         String compiler = request != null ? request.compiler() : "XELATEX";
-        CompilationJob job = compilationJobService.submitJob(documentId, version, source, compiler);
+        CompilationJob job = compilationJobService.submitJob(documentId, ownerId, version, source, compiler);
+        auditService.logEvent(ownerId, "COMPILATION_SUBMIT", job.getJobId(), "QUEUED");
 
         return ResponseEntity.ok(Map.of(
                 "jobId", job.getJobId(),
@@ -84,37 +90,35 @@ public class CompilationController {
         ));
     }
 
-    /**
-     * Poll compilation job status:
-     * GET /api/compilations/{jobId}
-     */
     @GetMapping("/compilations/{jobId}")
     public ResponseEntity<CompilationStatusResponse> getCompilationStatus(@PathVariable String jobId) {
-        CompilationJob job = compilationJobService.getJob(jobId);
+        String ownerId = SecurityUtils.getCurrentUserId();
+        CompilationJob job = compilationJobService.getJobForOwner(jobId, ownerId);
         if (job == null) {
+            auditService.logEvent(ownerId, "COMPILATION_ACCESS_DENIED", jobId, "NOT_FOUND_OR_FORBIDDEN");
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(CompilationStatusResponse.fromJob(job));
     }
 
-    /**
-     * Cancel an in-progress compilation:
-     * POST /api/compilations/{jobId}/cancel
-     */
     @PostMapping("/compilations/{jobId}/cancel")
     public ResponseEntity<Map<String, Object>> cancelCompilation(@PathVariable String jobId) {
-        boolean cancelled = compilationJobService.cancelJob(jobId);
+        String ownerId = SecurityUtils.getCurrentUserId();
+        CompilationJob existing = compilationJobService.getJobForOwner(jobId, ownerId);
+        if (existing == null) {
+            auditService.logEvent(ownerId, "COMPILATION_CANCEL_DENIED", jobId, "NOT_FOUND_OR_FORBIDDEN");
+            return ResponseEntity.notFound().build();
+        }
+
+        boolean cancelled = compilationJobService.cancelJobForOwner(jobId, ownerId);
         if (!cancelled) {
-            CompilationJob job = compilationJobService.getJob(jobId);
-            if (job == null) {
-                return ResponseEntity.notFound().build();
-            }
             return ResponseEntity.ok(Map.of(
                     "jobId", jobId,
-                    "status", job.getStatus().name(),
+                    "status", existing.getStatus().name(),
                     "message", "Job already completed or terminated"
             ));
         }
+        auditService.logEvent(ownerId, "COMPILATION_CANCEL", jobId, "CANCELLED");
         return ResponseEntity.ok(Map.of(
                 "jobId", jobId,
                 "status", "CANCELLED",
@@ -122,14 +126,21 @@ public class CompilationController {
         ));
     }
 
-    /**
-     * Secure access endpoint streaming the compiled PDF:
-     * GET /api/documents/{documentId}/pdf
-     */
     @GetMapping("/documents/{documentId}/pdf")
     public ResponseEntity<byte[]> getCompiledPdf(@PathVariable String documentId) {
+        String ownerId = SecurityUtils.getCurrentUserId();
+        // Reject foreign-owned documents while allowing owner to stream compiled unsaved drafts
+        Optional<CanonicalDocument> docOpt = documentService.findOwnedOrThrowIfForeign(documentId);
+
         CompilationJob latestJob = compilationJobService.getLatestJobForDocument(documentId);
-        if (latestJob == null || latestJob.getStatus() != CompilationStatus.COMPLETED || latestJob.getPdfStoragePath() == null) {
+        if (latestJob == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        if (!ownerId.equals(latestJob.getOwnerId())) {
+            auditService.logEvent(ownerId, "COMPILED_PDF_DENIED", documentId, "FORBIDDEN");
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        if (latestJob.getStatus() != CompilationStatus.COMPLETED || latestJob.getPdfStoragePath() == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
 
@@ -138,15 +149,15 @@ public class CompilationController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
 
-        String title = "document";
-        try {
-            CanonicalDocument doc = documentService.getDocumentById(documentId);
-            if (doc != null && doc.getTitle() != null && !doc.getTitle().isBlank()) {
-                title = doc.getTitle();
-            }
-        } catch (Exception ignored) {}
+        String title = docOpt.map(CanonicalDocument::getTitle)
+                .filter(t -> t != null && !t.isBlank())
+                .orElse("document");
+        String sanitizedFilename = title.replaceAll("[^a-zA-Z0-9._-]", "_") + ".pdf";
+        if (sanitizedFilename.length() > 100) {
+            sanitizedFilename = sanitizedFilename.substring(0, 96) + ".pdf";
+        }
 
-        String sanitizedFilename = title.replaceAll("[^a-zA-Z0-9.-]", "_") + ".pdf";
+        auditService.logEvent(ownerId, "COMPILED_PDF_DOWNLOAD", documentId, "SUCCESS");
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_PDF);

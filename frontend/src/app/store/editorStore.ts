@@ -4,6 +4,7 @@ import { TiptapDocumentMapper } from '@/lib/editor/tiptap-document-mapper';
 import { LatexGenerator } from '@/features/latex/LatexGenerator';
 import { createDocumentFromTemplate } from '@/constants/templates';
 import { documentPersistenceService } from '@/lib/editor/DocumentPersistenceService';
+import { authFetch } from '@/lib/api/authFetch';
 
 export type SaveStatus = 'Saved' | 'Saving...' | 'Unsaved';
 export type MobileTab = 'rich' | 'latex' | 'preview';
@@ -311,7 +312,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const endpoint = pdfUrl || `/api/documents/${document.id}/pdf`;
 
     try {
-      const response = await fetch(endpoint);
+      const response = await authFetch(endpoint);
       if (!response.ok) throw new Error('PDF not ready or unavailable');
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);

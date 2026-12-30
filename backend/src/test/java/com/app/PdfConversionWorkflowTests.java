@@ -13,6 +13,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -57,13 +58,13 @@ class PdfConversionWorkflowTests {
     }
 
     @Test
+    @WithMockUser(username = "test-user")
     void testEndToEndUploadAndConversionFlow() throws Exception {
         byte[] pdfBytes = createTestPdf();
         MockMultipartFile file = new MockMultipartFile(
             "file", "my-resume.pdf", "application/pdf", pdfBytes
         );
 
-        // 1. Upload PDF
         MvcResult uploadResult = mockMvc.perform(multipart("/api/uploads/pdf").file(file))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.uploadId").isString())
@@ -74,12 +75,10 @@ class PdfConversionWorkflowTests {
         String uploadId = uploadJson.get("uploadId").asText();
         assertNotNull(uploadId);
 
-        // 2. Verify Original PDF streaming endpoint
         mockMvc.perform(get("/api/uploads/" + uploadId + "/file"))
             .andExpect(status().isOk())
             .andExpect(content().contentType(MediaType.APPLICATION_PDF));
 
-        // 3. Create Conversion Job
         MvcResult convResult = mockMvc.perform(post("/api/conversions/pdf/" + uploadId))
             .andExpect(status().isAccepted())
             .andExpect(jsonPath("$.conversionId").isString())
@@ -89,7 +88,6 @@ class PdfConversionWorkflowTests {
         String conversionId = convJson.get("conversionId").asText();
         assertNotNull(conversionId);
 
-        // 4. Poll Conversion Status until COMPLETED
         String status = "PROCESSING";
         String documentId = null;
         for (int i = 0; i < 30; i++) {
@@ -112,7 +110,6 @@ class PdfConversionWorkflowTests {
         assertEquals("COMPLETED", status, "Conversion job should complete");
         assertNotNull(documentId);
 
-        // 5. Fetch Reconstructed Canonical Document
         mockMvc.perform(get("/api/documents/" + documentId))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.id").value(documentId))

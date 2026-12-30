@@ -7,10 +7,13 @@ import org.springframework.stereotype.Repository;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 @Repository
 @ConditionalOnProperty(name = "app.firebase.enabled", havingValue = "false", matchIfMissing = true)
 public class InMemoryDocumentRepository implements DocumentRepository {
+
+    public static final String DEFAULT_TEST_OWNER = "test-user";
 
     private final Map<String, CanonicalDocument> storage = new ConcurrentHashMap<>();
 
@@ -24,6 +27,7 @@ public class InMemoryDocumentRepository implements DocumentRepository {
         // 1. Resume
         CanonicalDocument resume = new CanonicalDocument();
         resume.setId("doc-resume-01");
+        resume.setOwnerId(DEFAULT_TEST_OWNER);
         resume.setTitle("Senior Software Engineer Resume");
         resume.setTemplateId("resume");
         resume.setVersion(1);
@@ -55,6 +59,7 @@ public class InMemoryDocumentRepository implements DocumentRepository {
         // 2. Research Paper
         CanonicalDocument paper = new CanonicalDocument();
         paper.setId("doc-paper-02");
+        paper.setOwnerId(DEFAULT_TEST_OWNER);
         paper.setTitle("Distributed AST Systems (NeurIPS Draft)");
         paper.setTemplateId("research-paper");
         paper.setVersion(1);
@@ -78,8 +83,35 @@ public class InMemoryDocumentRepository implements DocumentRepository {
     }
 
     @Override
+    public List<CanonicalDocument> findAllByOwnerId(String ownerId) {
+        if (ownerId == null || ownerId.isBlank()) {
+            return Collections.emptyList();
+        }
+        return storage.values().stream()
+                .filter(d -> ownerId.equals(d.getOwnerId()))
+                .sorted(Comparator.comparing(
+                        d -> d.getMetadata() != null && d.getMetadata().updatedAt() != null
+                                ? d.getMetadata().updatedAt() : "",
+                        Comparator.reverseOrder()
+                ))
+                .collect(Collectors.toList());
+    }
+
+    @Override
     public Optional<CanonicalDocument> findById(String id) {
         return Optional.ofNullable(storage.get(id));
+    }
+
+    @Override
+    public Optional<CanonicalDocument> findByIdAndOwnerId(String id, String ownerId) {
+        if (id == null || ownerId == null || ownerId.isBlank()) {
+            return Optional.empty();
+        }
+        CanonicalDocument doc = storage.get(id);
+        if (doc == null || !ownerId.equals(doc.getOwnerId())) {
+            return Optional.empty();
+        }
+        return Optional.of(doc);
     }
 
     @Override
@@ -97,7 +129,25 @@ public class InMemoryDocumentRepository implements DocumentRepository {
     }
 
     @Override
+    public boolean deleteByIdAndOwnerId(String id, String ownerId) {
+        if (id == null || ownerId == null || ownerId.isBlank()) {
+            return false;
+        }
+        CanonicalDocument existing = storage.get(id);
+        if (existing == null || !ownerId.equals(existing.getOwnerId())) {
+            return false;
+        }
+        storage.remove(id);
+        return true;
+    }
+
+    @Override
     public boolean existsById(String id) {
         return storage.containsKey(id);
+    }
+
+    @Override
+    public boolean existsByIdAndOwnerId(String id, String ownerId) {
+        return findByIdAndOwnerId(id, ownerId).isPresent();
     }
 }

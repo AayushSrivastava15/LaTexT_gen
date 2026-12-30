@@ -24,8 +24,10 @@ import { TEMPLATES, createDocumentFromTemplate } from '@/constants/templates';
 import { documentApi } from '@/lib/api/documentApi';
 import type { DocumentSummary } from '@/types/document';
 import { useEditorStore } from '@/app/store/editorStore';
+import { useAuth } from '@/app/providers/AuthProvider';
 import { useNavigate, Link } from 'react-router-dom';
 import { useToast } from '@/components/ui/Toast';
+import { LogOut } from 'lucide-react';
 
 type NavTab = 'home' | 'my-documents' | 'templates' | 'recent' | 'starred' | 'trash' | 'settings';
 
@@ -37,8 +39,14 @@ export const DashboardPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
 
   const { setDocument } = useEditorStore();
+  const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const { success, info } = useToast();
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate('/login');
+  };
 
   useEffect(() => {
     const loadDocs = async () => {
@@ -147,12 +155,13 @@ export const DashboardPage: React.FC = () => {
 
           <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80 text-[11px] text-slate-500">
             <div className="flex justify-between mb-1">
-              <span>Cloud Storage</span>
-              <span className="font-semibold text-slate-700">0.4 / 5 GB</span>
+              <span>Firestore Storage</span>
+              <span className="font-semibold text-slate-700">{documents.length} docs</span>
             </div>
             <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-              <div className="h-full bg-indigo-600 rounded-full w-[8%]" />
+              <div className="h-full bg-indigo-600 rounded-full w-[5%]" />
             </div>
+            <p className="text-[10px] text-slate-400 mt-1">1 GiB Spark tier · AES-256-GCM</p>
           </div>
         </div>
       </aside>
@@ -194,13 +203,19 @@ export const DashboardPage: React.FC = () => {
 
             <div className="h-4 w-px bg-slate-200 mx-1" />
 
-            {/* Profile Avatar Placeholder */}
-            <div 
-              className="h-8 w-8 rounded-full bg-indigo-600 text-white flex items-center justify-center font-semibold text-xs border border-white shadow-xs cursor-pointer"
-              title="User Account"
+            <div
+              className="h-8 w-8 rounded-full bg-indigo-600 text-white flex items-center justify-center font-semibold text-xs border border-white shadow-xs cursor-default"
+              title={user?.email || 'User Account'}
             >
-              U
+              {(user?.displayName?.[0] || user?.email?.[0] || 'U').toUpperCase()}
             </div>
+            <button
+              onClick={handleSignOut}
+              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+              title="Sign Out"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </header>
 
