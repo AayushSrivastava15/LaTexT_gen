@@ -7,6 +7,8 @@ import com.app.document.validation.DocumentValidator;
 import com.app.dto.ApiResponse;
 import com.app.export.docx.DocxExportService;
 import com.app.latex.service.LatexService;
+import com.app.security.SecurityAuditService;
+import com.app.security.SecurityUtils;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -26,15 +28,18 @@ public class DocumentController {
     private final LatexService latexService;
     private final DocxExportService docxExportService;
     private final DocumentValidator documentValidator;
+    private final SecurityAuditService auditService;
 
     public DocumentController(DocumentService documentService,
                               LatexService latexService,
                               DocxExportService docxExportService,
-                              DocumentValidator documentValidator) {
+                              DocumentValidator documentValidator,
+                              SecurityAuditService auditService) {
         this.documentService = documentService;
         this.latexService = latexService;
         this.docxExportService = docxExportService;
         this.documentValidator = documentValidator;
+        this.auditService = auditService;
     }
 
     @GetMapping
@@ -60,7 +65,7 @@ public class DocumentController {
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<CanonicalDocument>> updateDocument(
             @PathVariable String id,
-            @RequestBody DocumentUpdateRequest request) {
+            @Valid @RequestBody DocumentUpdateRequest request) {
         CanonicalDocument updated = documentService.updateDocument(id, request);
         return ResponseEntity.ok(ApiResponse.ok("Document updated", updated));
     }
@@ -71,13 +76,9 @@ public class DocumentController {
         return ResponseEntity.noContent().build();
     }
 
-    /**
-     * Authoritative backend LaTeX generation endpoint specified for Part 2:
-     * POST /api/documents/generate-latex
-     */
     @PostMapping("/generate-latex")
     public ResponseEntity<Map<String, Object>> generateLatexFromModel(
-            @RequestBody DocumentGenerateLatexRequest request) {
+            @Valid @RequestBody DocumentGenerateLatexRequest request) {
         CanonicalDocument doc = request != null ? request.document() : null;
         if (doc == null) {
             return ResponseEntity.badRequest().body(Map.of(
@@ -96,10 +97,6 @@ public class DocumentController {
         ));
     }
 
-    /**
-     * Backward-compatible path variable endpoint:
-     * POST /api/documents/{id}/generate-latex
-     */
     @PostMapping("/{id}/generate-latex")
     public ResponseEntity<GenerateLatexResponse> generateLatexById(@PathVariable String id) {
         CanonicalDocument doc = documentService.getDocumentById(id);
@@ -107,13 +104,9 @@ public class DocumentController {
         return ResponseEntity.ok(response);
     }
 
-    /**
-     * Document validation endpoint specified for Part 2:
-     * POST /api/documents/validate
-     */
     @PostMapping("/validate")
     public ResponseEntity<DocumentValidateResponse> validateDocument(
-            @RequestBody DocumentValidateRequest request) {
+            @Valid @RequestBody DocumentValidateRequest request) {
         CanonicalDocument doc = request != null ? request.document() : null;
         DocumentValidateResponse response = documentValidator.validate(doc);
         return ResponseEntity.ok(response);
@@ -124,9 +117,17 @@ public class DocumentController {
         CanonicalDocument doc = documentService.getDocumentById(id);
         byte[] docxBytes = docxExportService.exportToDocx(doc);
 
+        String rawTitle = doc.getTitle() != null && !doc.getTitle().isBlank() ? doc.getTitle() : "document";
+        String safeFilename = rawTitle.replaceAll("[^a-zA-Z0-9._-]", "_") + ".docx";
+        if (safeFilename.length() > 100) {
+            safeFilename = safeFilename.substring(0, 95) + ".docx";
+        }
+
+        auditService.logEvent(SecurityUtils.getCurrentUserId(), "DOCUMENT_EXPORT_DOCX", id, "SUCCESS");
+
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
-        headers.setContentDispositionFormData("attachment", doc.getTitle().toLowerCase().replace(" ", "_") + ".docx");
+        headers.setContentDispositionFormData("attachment", safeFilename);
 
         return new ResponseEntity<>(docxBytes, headers, HttpStatus.OK);
     }

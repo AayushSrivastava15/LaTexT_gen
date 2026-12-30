@@ -5,6 +5,7 @@ import com.app.latex.compiler.LatexCompileResult;
 import com.app.latex.compiler.LatexCompiler;
 import com.app.latex.config.LatexCompilationProperties;
 import com.app.storage.FileStorageService;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -51,11 +52,15 @@ public class CompilationJobService {
     }
 
     public CompilationJob submitJob(String documentId, Long documentVersion, String source, String compiler) {
+        return submitJob(documentId, null, documentVersion, source, compiler);
+    }
+
+    public CompilationJob submitJob(String documentId, String ownerId, Long documentVersion, String source, String compiler) {
         String jobId = "cmp-" + UUID.randomUUID().toString().substring(0, 8);
         long version = documentVersion != null ? documentVersion : 1L;
         String selectedCompiler = (compiler != null && !compiler.isBlank()) ? compiler : properties.getCompiler();
 
-        CompilationJob job = new CompilationJob(jobId, documentId, version, selectedCompiler);
+        CompilationJob job = new CompilationJob(jobId, documentId, ownerId, version, selectedCompiler);
         jobs.put(jobId, job);
         latestJobForDocument.put(documentId, jobId);
 
@@ -79,7 +84,6 @@ public class CompilationJobService {
                 return;
             }
 
-            // Stage 1: PREPARING (20%)
             job.setStatus(CompilationStatus.PREPARING);
             job.setStage("PREPARING");
             job.setProgress(20);
@@ -95,7 +99,6 @@ public class CompilationJobService {
                     null
             );
 
-            // Stage 2: COMPILING (50%)
             job.setStatus(CompilationStatus.COMPILING);
             job.setStage("COMPILING");
             job.setProgress(50);
@@ -108,7 +111,6 @@ public class CompilationJobService {
                 return;
             }
 
-            // Stage 3: PROCESSING_OUTPUT (80%)
             job.setStatus(CompilationStatus.PROCESSING_OUTPUT);
             job.setStage("PROCESSING_OUTPUT");
             job.setProgress(80);
@@ -125,7 +127,6 @@ public class CompilationJobService {
                 return;
             }
 
-            // Stage 4: UPLOADING (90%)
             job.setStatus(CompilationStatus.UPLOADING);
             job.setStage("UPLOADING");
             job.setProgress(90);
@@ -143,7 +144,6 @@ public class CompilationJobService {
                 job.setSize((long) pdfBytes.length);
             }
 
-            // Stage 5: COMPLETED (100%)
             job.setStatus(CompilationStatus.COMPLETED);
             job.setStage("COMPLETED");
             job.setProgress(100);
@@ -156,10 +156,10 @@ public class CompilationJobService {
                     jobId, docId, version, totalDuration, result.pages());
 
         } catch (Exception e) {
-            log.error("[COMPILATION_FAILED] Unhandled compilation error for jobId={}: {}", jobId, e.getMessage(), e);
+            log.error("[COMPILATION_FAILED] Unhandled compilation error for jobId={}", jobId, e);
             job.setStatus(CompilationStatus.FAILED);
             job.setStage("FAILED");
-            job.setErrors(List.of(com.app.latex.compiler.CompileError.of(1, "Internal server error during compilation: " + e.getMessage())));
+            job.setErrors(List.of(com.app.latex.compiler.CompileError.of(1, "Internal server error during compilation.")));
             job.setCompletedAt(Instant.now());
         }
     }
@@ -168,15 +168,36 @@ public class CompilationJobService {
         return jobs.get(jobId);
     }
 
+    public CompilationJob getJobForOwner(String jobId, String ownerId) {
+        CompilationJob job = jobs.get(jobId);
+        if (job == null || ownerId == null || !ownerId.equals(job.getOwnerId())) {
+            return null;
+        }
+        return job;
+    }
+
     public CompilationJob getLatestJobForDocument(String documentId) {
         String latestJobId = latestJobForDocument.get(documentId);
         return latestJobId != null ? jobs.get(latestJobId) : null;
     }
 
     public boolean cancelJob(String jobId) {
+        return cancelJob(jobId, null);
+    }
+
+    public boolean cancelJobForOwner(String jobId, String ownerId) {
+        CompilationJob job = getJobForOwner(jobId, ownerId);
+        if (job == null) return false;
+        return cancelInternal(job);
+    }
+
+    private boolean cancelJob(String jobId, String ignored) {
         CompilationJob job = jobs.get(jobId);
         if (job == null) return false;
+        return cancelInternal(job);
+    }
 
+    private boolean cancelInternal(CompilationJob job) {
         if (job.getStatus() == CompilationStatus.COMPLETED || job.getStatus() == CompilationStatus.FAILED) {
             return false;
         }
@@ -189,7 +210,7 @@ public class CompilationJobService {
             job.getFuture().cancel(true);
         }
 
-        log.info("[COMPILATION_CANCELLED] Cancelled compilation job: jobId={}", jobId);
+        log.info("[COMPILATION_CANCELLED] Cancelled compilation job: jobId={}", job.getJobId());
         return true;
     }
 
@@ -198,5 +219,10 @@ public class CompilationJobService {
                 .filter(j -> j.getDocumentId().equals(documentId))
                 .sorted(Comparator.comparing(CompilationJob::getCreatedAt).reversed())
                 .toList();
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        executorService.shutdownNow();
     }
 }

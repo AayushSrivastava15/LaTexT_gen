@@ -18,7 +18,7 @@ pnpm-debug.log*
 lerna-debug.log*
 *.log
 
-# Environment variables
+# Environment variables & Firebase secrets
 .env
 .env.local
 .env.development.local
@@ -26,6 +26,8 @@ lerna-debug.log*
 .env.production.local
 application-local.yml
 application-local.properties
+firebase-service-account.json
+*-firebase-adminsdk-*.json
 
 # Editor & IDE
 .vscode/*

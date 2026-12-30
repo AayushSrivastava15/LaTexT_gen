@@ -15,7 +15,10 @@ import { useLatexCompilation } from '@/features/latex/useLatexCompilation';
 
 export const EditorWorkspace: React.FC = () => {
   // Initialize debounced LaTeX compilation pipeline
-  useLatexCompilation({ debounceMs: 1500, autoCompile: true });
+  const { triggerCompilation } = useLatexCompilation({ debounceMs: 1500, autoCompile: true });
+  const handleManualCompile = () => {
+    triggerCompilation(useEditorStore.getState().latexSource);
+  };
 
   const { 
     panels, 
@@ -135,7 +138,7 @@ export const EditorWorkspace: React.FC = () => {
       <div className="lg:hidden flex-1 overflow-hidden">
         {activeMobileTab === 'rich' && <RichTextEditor />}
         {activeMobileTab === 'latex' && <MonacoLatexEditor />}
-        {activeMobileTab === 'preview' && <PdfPreview />}
+        {activeMobileTab === 'preview' && <PdfPreview onCompile={handleManualCompile} />}
       </div>
 
       {/* Desktop 3-Panel Resizable Grid */}
@@ -216,7 +219,7 @@ export const EditorWorkspace: React.FC = () => {
             }}
             className="h-full flex flex-col min-w-[280px] overflow-hidden"
           >
-            <PdfPreview />
+            <PdfPreview onCompile={handleManualCompile} />
           </div>
         )}
       </div>

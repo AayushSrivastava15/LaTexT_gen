@@ -11,6 +11,7 @@ public class CompilationJob {
 
     private final String jobId;
     private final String documentId;
+    private final String ownerId;
     private final Long documentVersion;
     private final String compiler;
     private volatile CompilationStatus status;
@@ -29,8 +30,13 @@ public class CompilationJob {
     private transient volatile Future<?> future;
 
     public CompilationJob(String jobId, String documentId, Long documentVersion, String compiler) {
+        this(jobId, documentId, null, documentVersion, compiler);
+    }
+
+    public CompilationJob(String jobId, String documentId, String ownerId, Long documentVersion, String compiler) {
         this.jobId = jobId;
         this.documentId = documentId;
+        this.ownerId = ownerId;
         this.documentVersion = documentVersion != null ? documentVersion : 1L;
         this.compiler = compiler != null ? compiler : "XELATEX";
         this.status = CompilationStatus.QUEUED;
@@ -45,6 +51,10 @@ public class CompilationJob {
 
     public String getDocumentId() {
         return documentId;
+    }
+
+    public String getOwnerId() {
+        return ownerId;
     }
 
     public Long getDocumentVersion() {

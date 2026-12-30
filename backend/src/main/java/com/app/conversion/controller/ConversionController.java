@@ -3,6 +3,8 @@ package com.app.conversion.controller;
 import com.app.conversion.model.ConversionJob;
 import com.app.conversion.model.ConversionStatus;
 import com.app.conversion.service.ConversionJobService;
+import com.app.security.SecurityAuditService;
+import com.app.security.SecurityUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,15 +17,17 @@ import java.util.Map;
 public class ConversionController {
 
     private final ConversionJobService conversionJobService;
+    private final SecurityAuditService auditService;
 
-    public ConversionController(ConversionJobService conversionJobService) {
+    public ConversionController(ConversionJobService conversionJobService, SecurityAuditService auditService) {
         this.conversionJobService = conversionJobService;
+        this.auditService = auditService;
     }
 
     @PostMapping("/pdf/{uploadId}")
     public ResponseEntity<Map<String, Object>> createConversionJob(@PathVariable String uploadId) {
-        ConversionJob job = conversionJobService.createJob(uploadId);
-        // Start conversion asynchronously
+        String ownerId = SecurityUtils.getCurrentUserId();
+        ConversionJob job = conversionJobService.createJob(uploadId, ownerId);
         conversionJobService.startConversion(job.getId());
 
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of(
@@ -34,8 +38,10 @@ public class ConversionController {
 
     @GetMapping("/{conversionId}")
     public ResponseEntity<Map<String, Object>> getConversionStatus(@PathVariable String conversionId) {
-        ConversionJob job = conversionJobService.getJob(conversionId).orElse(null);
+        String ownerId = SecurityUtils.getCurrentUserId();
+        ConversionJob job = conversionJobService.getJobForOwner(conversionId, ownerId).orElse(null);
         if (job == null) {
+            auditService.logEvent(ownerId, "CONVERSION_ACCESS_DENIED", conversionId, "NOT_FOUND_OR_FORBIDDEN");
             return ResponseEntity.notFound().build();
         }
 

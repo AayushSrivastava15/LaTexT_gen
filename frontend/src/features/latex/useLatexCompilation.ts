@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useEditorStore } from '@/app/store/editorStore';
+import { authFetch } from '@/lib/api/authFetch';
 
 interface UseLatexCompilationOptions {
   debounceMs?: number;
@@ -42,7 +43,7 @@ export function useLatexCompilation(options: UseLatexCompilationOptions = {}) {
 
   const cancelJob = async (jobId: string) => {
     try {
-      await fetch(`/api/compilations/${jobId}/cancel`, { method: 'POST' });
+      await authFetch(`/api/compilations/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
     } catch (err) {
       // Ignore network errors on best-effort cancellation
     }
@@ -54,7 +55,7 @@ export function useLatexCompilation(options: UseLatexCompilationOptions = {}) {
 
     pollingTimerRef.current = setInterval(async () => {
       try {
-        const res = await fetch(`/api/compilations/${jobId}`);
+        const res = await authFetch(`/api/compilations/${encodeURIComponent(jobId)}`);
         if (!res.ok) {
           stopPolling();
           return;
@@ -103,7 +104,7 @@ export function useLatexCompilation(options: UseLatexCompilationOptions = {}) {
     setCompilationStatus('PREPARING');
 
     try {
-      const res = await fetch(`/api/documents/${document.id}/compile`, {
+      const res = await authFetch(`/api/documents/${encodeURIComponent(document.id)}/compile`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

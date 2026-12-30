@@ -1,6 +1,8 @@
 package com.app.controller;
 
 import com.app.pdf.validation.PdfValidationService;
+import com.app.security.SecurityAuditService;
+import com.app.security.SecurityUtils;
 import com.app.storage.FileStorageService;
 import com.app.storage.UploadRegistry;
 import com.app.storage.model.UploadRecord;
@@ -13,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Map;
@@ -27,19 +30,24 @@ public class UploadController {
     private final FileStorageService fileStorageService;
     private final PdfValidationService validationService;
     private final UploadRegistry uploadRegistry;
+    private final SecurityAuditService auditService;
 
     public UploadController(
             FileStorageService fileStorageService,
             PdfValidationService validationService,
-            UploadRegistry uploadRegistry
+            UploadRegistry uploadRegistry,
+            SecurityAuditService auditService
     ) {
         this.fileStorageService = fileStorageService;
         this.validationService = validationService;
         this.uploadRegistry = uploadRegistry;
+        this.auditService = auditService;
     }
 
     @PostMapping(value = "/pdf", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, Object>> uploadPdf(@RequestParam("file") MultipartFile file) {
+        String ownerId = SecurityUtils.getCurrentUserId();
+
         if (file == null || file.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of(
                 "status", "FAILED",
@@ -49,13 +57,12 @@ public class UploadController {
         }
 
         String rawOriginalFilename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.pdf";
-        // Sanitize original filename (remove directory path components for security)
-        String originalFilename = rawOriginalFilename.replaceAll("^.*[\\\\/]", "");
+        String originalFilename = sanitizeFilename(rawOriginalFilename);
 
         try {
             byte[] fileBytes = file.getBytes();
 
-            // Perform upfront validation
+            // Perform upfront validation (magic bytes, MIME, page limit, size limit)
             validationService.validate(fileBytes, originalFilename);
 
             // Generate UUID-based internal storage path (untrusted input protection)
@@ -66,13 +73,13 @@ public class UploadController {
             fileStorageService.uploadFile(
                 storagePath,
                 "application/pdf",
-                file.getInputStream(),
+                new ByteArrayInputStream(fileBytes),
                 fileBytes.length
             );
 
-            // Register upload metadata
             UploadRecord record = new UploadRecord(
                 uploadId,
+                ownerId,
                 originalFilename,
                 storagePath,
                 fileBytes.length,
@@ -81,6 +88,7 @@ public class UploadController {
             );
             uploadRegistry.register(record);
 
+            auditService.logEvent(ownerId, "PDF_UPLOAD", uploadId, "SUCCESS");
             log.info("PDF uploaded successfully: {} [uploadId: {}, size: {} bytes]", originalFilename, uploadId, fileBytes.length);
 
             return ResponseEntity.ok(Map.of(
@@ -91,6 +99,7 @@ public class UploadController {
             ));
 
         } catch (com.app.pdf.exception.PdfValidationException e) {
+            auditService.logEvent(ownerId, "PDF_UPLOAD_REJECTED", originalFilename, e.getErrorCode());
             log.warn("Upload rejected for {}: [{}] {}", originalFilename, e.getErrorCode(), e.getMessage());
             return ResponseEntity.badRequest().body(Map.of(
                 "status", "FAILED",
@@ -102,15 +111,17 @@ public class UploadController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                 "status", "FAILED",
                 "errorCode", "IO_ERROR",
-                "message", "Failed to process PDF upload: " + e.getMessage()
+                "message", "Failed to process PDF upload."
             ));
         }
     }
 
     @GetMapping("/{uploadId}/file")
     public ResponseEntity<byte[]> getUploadedPdfFile(@PathVariable String uploadId) {
-        UploadRecord record = uploadRegistry.findById(uploadId).orElse(null);
+        String ownerId = SecurityUtils.getCurrentUserId();
+        UploadRecord record = uploadRegistry.findByIdAndOwnerId(uploadId, ownerId).orElse(null);
         if (record == null) {
+            auditService.logEvent(ownerId, "PDF_DOWNLOAD_DENIED", uploadId, "NOT_FOUND_OR_FORBIDDEN");
             return ResponseEntity.notFound().build();
         }
 
@@ -119,11 +130,25 @@ public class UploadController {
             return ResponseEntity.notFound().build();
         }
 
+        String safeFilename = sanitizeFilename(record.originalFilename());
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_PDF);
-        headers.setContentDispositionFormData("inline", record.originalFilename());
+        headers.set(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + safeFilename + "\"");
         headers.setContentLength(pdfBytes.length);
 
+        auditService.logEvent(ownerId, "PDF_DOWNLOAD", uploadId, "SUCCESS");
         return new ResponseEntity<>(pdfBytes, headers, HttpStatus.OK);
+    }
+
+    private String sanitizeFilename(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "document.pdf";
+        }
+        String base = raw.replaceAll("^.*[\\\\/]", "");
+        String sanitized = base.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (sanitized.isBlank() || sanitized.equals(".") || sanitized.equals("..")) {
+            return "document.pdf";
+        }
+        return sanitized.length() > 100 ? sanitized.substring(sanitized.length() - 100) : sanitized;
     }
 }

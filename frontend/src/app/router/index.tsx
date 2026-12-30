@@ -3,7 +3,9 @@ import { LandingPage } from '@/pages/LandingPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { EditorPage } from '@/pages/EditorPage';
 import { ImportPage } from '@/pages/ImportPage';
+import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 
 export const router = createBrowserRouter([
   {
@@ -11,20 +13,40 @@ export const router = createBrowserRouter([
     element: <LandingPage />,
   },
   {
+    path: '/login',
+    element: <LoginPage />,
+  },
+  {
     path: '/dashboard',
-    element: <DashboardPage />,
+    element: (
+      <ProtectedRoute>
+        <DashboardPage />
+      </ProtectedRoute>
+    ),
   },
   {
     path: '/editor',
-    element: <EditorPage />,
+    element: (
+      <ProtectedRoute>
+        <EditorPage />
+      </ProtectedRoute>
+    ),
   },
   {
     path: '/editor/:id',
-    element: <EditorPage />,
+    element: (
+      <ProtectedRoute>
+        <EditorPage />
+      </ProtectedRoute>
+    ),
   },
   {
     path: '/import/:conversionId',
-    element: <ImportPage />,
+    element: (
+      <ProtectedRoute>
+        <ImportPage />
+      </ProtectedRoute>
+    ),
   },
   {
     path: '/404',

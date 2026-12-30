@@ -3,6 +3,7 @@ import { useEditorStore } from '@/app/store/editorStore';
 import { Button } from '@/components/ui/Button';
 import { X, Sliders, Check } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 interface DocumentSettingsModalProps {
   isOpen: boolean;
@@ -50,20 +51,24 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({ is
             <Sliders className="h-5 w-5 text-indigo-600" />
             <h3 className="font-semibold text-slate-900 text-sm">Document Settings</h3>
           </div>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 rounded p-1 transition-colors"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <Tooltip content="Close Settings" description="Discard unsaved settings changes">
+            <button
+              onClick={onClose}
+              className="text-slate-400 hover:text-slate-600 rounded p-1 transition-colors"
+              aria-label="Close Settings"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </Tooltip>
         </div>
 
         <div className="p-5 space-y-4 text-sm">
           {/* Document Class */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
               Document Class (LaTeX)
             </label>
+            <p className="text-[11px] text-slate-400 mb-1.5">Sets the generated \documentclass preamble structure.</p>
             <select
               value={docClass}
               onChange={(e) => setDocClass(e.target.value as any)}

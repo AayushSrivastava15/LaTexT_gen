@@ -12,17 +12,20 @@ import { useEditorStore } from '@/app/store/editorStore';
 import { usePdfDocument } from './usePdfDocument';
 import { PdfToolbar } from './PdfToolbar';
 import { PdfRenderer } from './PdfRenderer';
+import { PreviewVisualEditor } from './PreviewVisualEditor';
 
 export interface PdfPreviewProps {
   pdfUrl?: string | null;
   onDownload?: () => void;
   onOpenLatexLine?: (line: number) => void;
+  onCompile?: () => void;
 }
 
 export const PdfPreview: React.FC<PdfPreviewProps> = ({
   pdfUrl: propPdfUrl,
   onDownload: propOnDownload,
   onOpenLatexLine: propOnOpenLatexLine,
+  onCompile: propOnCompile,
 }) => {
   const { 
     pdfUrl: storePdfUrl, 
@@ -49,8 +52,14 @@ export const PdfPreview: React.FC<PdfPreviewProps> = ({
   } = useEditorStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const flushPreviewEditsRef = useRef<(() => void) | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showLogDetails, setShowLogDetails] = useState(false);
+  const [isEditMode, setIsEditMode] = useState(false);
+
+  const registerFlush = React.useCallback((fn: (() => void) | null) => {
+    flushPreviewEditsRef.current = fn;
+  }, []);
 
   // Determine active PDF URL
   const activePdfUrl = activePreviewTab === 'original' && originalPdfUrl
@@ -107,6 +116,29 @@ export const PdfPreview: React.FC<PdfPreviewProps> = ({
   const isCompiling = ['QUEUED', 'PREPARING', 'COMPILING', 'PROCESSING_OUTPUT', 'UPLOADING'].includes(compilationStatus);
   const isFailed = compilationStatus === 'FAILED';
   const hasNoContent = !latexSource || !latexSource.trim();
+  const canEditInPreview = activePreviewTab !== 'original';
+
+  const handleToggleEditMode = () => {
+    if (isEditMode) {
+      flushPreviewEditsRef.current?.();
+      setIsEditMode(false);
+    } else {
+      if (activePreviewTab === 'original') {
+        setActivePreviewTab('compiled');
+      }
+      setIsEditMode(true);
+    }
+  };
+
+  const handleCompileClick = () => {
+    flushPreviewEditsRef.current?.();
+    if (isEditMode) {
+      setIsEditMode(false);
+    }
+    setTimeout(() => {
+      propOnCompile?.();
+    }, 0);
+  };
 
   return (
     <div 
@@ -157,6 +189,10 @@ export const PdfPreview: React.FC<PdfPreviewProps> = ({
         zoomLevel={zoomLevel}
         isFullscreen={isFullscreen}
         hasPdf={!!activePdfUrl && !!pdfDoc}
+        isEditMode={isEditMode && canEditInPreview}
+        isCompiling={isCompiling}
+        onToggleEditMode={canEditInPreview ? handleToggleEditMode : undefined}
+        onCompile={propOnCompile ? handleCompileClick : undefined}
         onPageChange={setCurrentPage}
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
@@ -215,7 +251,12 @@ export const PdfPreview: React.FC<PdfPreviewProps> = ({
       )}
 
       {/* PDF Viewport Content Area */}
-      {hasNoContent ? (
+      {isEditMode && canEditInPreview ? (
+        <PreviewVisualEditor
+          zoomLevel={zoomLevel}
+          onRegisterFlush={registerFlush}
+        />
+      ) : hasNoContent ? (
         /* Empty State */
         <div className="flex-1 overflow-auto p-6 flex justify-center items-center">
           <div className="bg-white rounded-lg shadow-paper-lg p-10 max-w-sm w-full text-center border border-slate-300/80 space-y-3">
@@ -340,9 +381,14 @@ export const PdfPreview: React.FC<PdfPreviewProps> = ({
       )}
 
       {/* Bottom Version Status Bar */}
-      <div className="h-6 bg-slate-900 border-t border-slate-800 px-3 flex items-center justify-between text-[11px] text-slate-400 font-mono shrink-0">
-        <div className="flex items-center gap-2">
-          {compiledDocumentVersion !== null ? (
+      <div className="h-6 bg-slate-900 border-t border-slate-800 px-3 flex items-center justify-between gap-2 text-[10px] text-slate-400 font-mono shrink-0 whitespace-nowrap overflow-hidden">
+        <div className="flex items-center gap-2 min-w-0 truncate">
+          {isEditMode && canEditInPreview ? (
+            <span className="flex items-center gap-1.5 text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Direct Edit Mode · Live LaTeX Sync</span>
+            </span>
+          ) : compiledDocumentVersion !== null ? (
             documentVersion > compiledDocumentVersion ? (
               <span className="flex items-center gap-1.5 text-amber-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />

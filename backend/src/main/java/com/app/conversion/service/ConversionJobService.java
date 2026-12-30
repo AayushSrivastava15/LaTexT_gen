@@ -12,12 +12,13 @@ import com.app.pdf.model.PdfAnalysisReport;
 import com.app.pdf.reconstructor.PdfStructureReconstructor;
 import com.app.pdf.reconstructor.PdfToDocumentMapper;
 import com.app.pdf.validation.PdfValidationService;
+import com.app.security.SecurityAuditService;
 import com.app.storage.FileStorageService;
 import com.app.storage.UploadRegistry;
 import com.app.storage.model.UploadRecord;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -27,6 +28,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 public class ConversionJobService {
@@ -42,8 +44,19 @@ public class ConversionJobService {
     private final PdfToDocumentMapper documentMapper;
     private final LatexGenerator latexGenerator;
     private final DocumentRepository documentRepository;
+    private final SecurityAuditService auditService;
 
-    private final ExecutorService executor = Executors.newFixedThreadPool(4);
+    private final AtomicInteger workerCount = new AtomicInteger(0);
+    private final ExecutorService executor = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "pdf-conversion-worker-" + workerCount.incrementAndGet());
+        t.setDaemon(true);
+        return t;
+    });
+
+    @PreDestroy
+    public void shutdown() {
+        executor.shutdownNow();
+    }
 
     public ConversionJobService(
             UploadRegistry uploadRegistry,
@@ -53,7 +66,8 @@ public class ConversionJobService {
             PdfStructureReconstructor structureReconstructor,
             PdfToDocumentMapper documentMapper,
             LatexGenerator latexGenerator,
-            DocumentRepository documentRepository
+            DocumentRepository documentRepository,
+            SecurityAuditService auditService
     ) {
         this.uploadRegistry = uploadRegistry;
         this.fileStorageService = fileStorageService;
@@ -63,21 +77,30 @@ public class ConversionJobService {
         this.documentMapper = documentMapper;
         this.latexGenerator = latexGenerator;
         this.documentRepository = documentRepository;
+        this.auditService = auditService;
     }
 
-    public ConversionJob createJob(String uploadId) {
-        UploadRecord record = uploadRegistry.findById(uploadId)
-            .orElseThrow(() -> new ResourceNotFoundException("Upload not found with ID: " + uploadId));
+    public ConversionJob createJob(String uploadId, String ownerId) {
+        UploadRecord record = uploadRegistry.findByIdAndOwnerId(uploadId, ownerId)
+            .orElseThrow(() -> {
+                auditService.logEvent(ownerId, "CONVERSION_CREATE_DENIED", uploadId, "NOT_FOUND_OR_FORBIDDEN");
+                return new ResourceNotFoundException("Upload not found with ID: " + uploadId);
+            });
 
         String conversionId = "conv-" + UUID.randomUUID().toString().substring(0, 8);
-        ConversionJob job = new ConversionJob(conversionId, uploadId, record.originalFilename(), record.storagePath());
+        ConversionJob job = new ConversionJob(conversionId, ownerId, uploadId, record.originalFilename(), record.storagePath());
         jobs.put(conversionId, job);
+        auditService.logEvent(ownerId, "CONVERSION_CREATE", conversionId, "SUCCESS");
         log.info("Created conversion job [{}] for upload [{}] ({})", conversionId, uploadId, record.originalFilename());
         return job;
     }
 
-    public Optional<ConversionJob> getJob(String conversionId) {
-        return Optional.ofNullable(jobs.get(conversionId));
+    public Optional<ConversionJob> getJobForOwner(String conversionId, String ownerId) {
+        ConversionJob job = jobs.get(conversionId);
+        if (job == null || ownerId == null || !ownerId.equals(job.getOwnerId())) {
+            return Optional.empty();
+        }
+        return Optional.of(job);
     }
 
     public CompletableFuture<ConversionJob> startConversion(String conversionId) {
@@ -96,47 +119,39 @@ public class ConversionJobService {
         log.info("Starting execution for conversion job [{}]", job.getId());
 
         try {
-            // 1. Download file bytes from storage abstraction
             byte[] pdfBytes = fileStorageService.downloadFile(job.getStoragePath());
             if (pdfBytes == null || pdfBytes.length == 0) {
-                throw new PdfValidationException("PDF_NOT_FOUND", "Unable to read file from storage at: " + job.getStoragePath());
+                throw new PdfValidationException("PDF_NOT_FOUND", "Unable to read uploaded file from storage.");
             }
 
-            // 2. Validate PDF integrity, security, and page boundaries
             job.setProgress(20);
             job.setStage("Validating PDF");
             validationService.validate(pdfBytes, job.getOriginalFilename());
 
-            // 3. Analyze PDF structure and layout metrics
             job.setProgress(35);
             job.setStage("Analyzing PDF");
             PdfAnalysisReport analysisReport = pdfAnalyzer.analyze(pdfBytes, job.getOriginalFilename());
 
-            // 4. Extract layout and geometric columns
             job.setProgress(55);
             job.setStage("Extracting layout");
 
-            // 5. Reconstruct semantic AST
             job.setProgress(70);
             job.setStage("Reconstructing document");
             PdfStructureReconstructor.ReconstructedDocument reconstructed = structureReconstructor.reconstruct(analysisReport);
 
-            // 6. Map to Canonical Document Model
             CanonicalDocument canonicalDoc = documentMapper.mapToCanonicalDocument(
                 analysisReport,
                 reconstructed,
                 job.getOriginalFilename()
             );
+            canonicalDoc.setOwnerId(job.getOwnerId());
 
-            // 7. Verify LaTeX generation and attach source
             job.setProgress(85);
             job.setStage("Generating LaTeX");
             latexGenerator.generate(canonicalDoc);
 
-            // 8. Persist document
             documentRepository.save(canonicalDoc);
 
-            // 9. Mark Completed
             job.setProgress(100);
             job.setStage("Completed");
             job.setStatus(ConversionStatus.COMPLETED);
@@ -147,7 +162,6 @@ public class ConversionJobService {
 
             log.info("Conversion job [{}] completed successfully. DocumentId: {}, Confidence: {}",
                 job.getId(), canonicalDoc.getId(), job.getConfidence());
-
             return job;
 
         } catch (PdfValidationException e) {
@@ -159,10 +173,10 @@ public class ConversionJobService {
             return job;
 
         } catch (Exception e) {
-            log.error("Conversion job [{}] encountered unexpected failure: {}", job.getId(), e.getMessage(), e);
+            log.error("Conversion job [{}] encountered unexpected failure", job.getId(), e);
             job.setStatus(ConversionStatus.FAILED);
             job.setErrorCode("INTERNAL_CONVERSION_ERROR");
-            job.setErrorMessage("An unexpected error occurred during PDF conversion: " + e.getMessage());
+            job.setErrorMessage("An unexpected error occurred during PDF conversion.");
             job.setCompletedAt(Instant.now());
             return job;
         }
